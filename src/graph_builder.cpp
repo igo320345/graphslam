@@ -3,7 +3,7 @@
 namespace graphslam {
 
     GraphBuilder::GraphBuilder() {
-        currentPoseId_ = poseGraph_.addNode(Pose2D());
+        currentPoseId_ = poseGraph_.addNode(Pose2D()); // start with (0, 0, 0) pose
     } 
 
     void GraphBuilder::addOdometryMeasurement(const Pose2D& odometry,
