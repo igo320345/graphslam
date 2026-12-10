@@ -1,7 +1,6 @@
 #include <graphslam/graph_optimizer.hpp>
 
 #include <Eigen/SparseCholesky>
-#include <cmath>
 
 namespace graphslam {
     namespace {
@@ -21,41 +20,39 @@ namespace graphslam {
                     wrap(predicted.theta() - measured.theta())};
         }
 
-        using Triplets = std::vector<Eigen::Triplet<double>>;
-
-        void appendBlock(Triplets& entries, int row, int col, const Eigen::Matrix3d& block) {
+        void appendBlock(std::vector<Eigen::Triplet<double>>& entries, int row, int col, const Eigen::Matrix3d& block) {
             for (int i = 0; i < 3; i++)
                 for (int j = 0; j < 3; j++)
                     entries.emplace_back(row + i, col + j, block(i, j));
         }
 
         void buildSparseSystem(const PoseGraph& graph, Eigen::SparseMatrix<double>& H, Eigen::VectorXd& b) {
-            const Eigen::Index size = 3 * (graph.nodes().size() - 1);
+            const Eigen::Index size = 3 * (graph.nodes().size() - 1); // we exclude pose 0 from optimization to keep it fixed
             b.setZero(size);
-            Triplets entries;
+            std::vector<Eigen::Triplet<double>> entries;
 
             for (const Edge& edge : graph.edges()) {
                 const auto& from = graph.nodes().at(edge.fromId());
                 const auto predicted = relativePose(from, graph.nodes().at(edge.toId()));
                 const auto error = residual(predicted, edge.measurement());
-                const auto& weight = edge.information();
+                const auto& information = edge.information();
                 const double c = std::cos(from.theta()), s = std::sin(from.theta());
-                Eigen::Matrix3d Ji, Jj;
-                Ji << -c, -s, predicted.y(), s, -c, -predicted.x(), 0, 0, -1;
-                Jj << c, s, 0, -s, c, 0, 0, 0, 1;
+                Eigen::Matrix3d Aij, Bij;
+                Aij << -c, -s, predicted.y(), s, -c, -predicted.x(), 0, 0, -1;
+                Bij << c, s, 0, -s, c, 0, 0, 0, 1;
 
                 const int i = 3 * (edge.fromId() - 1);
                 const int j = 3 * (edge.toId() - 1);
                 if (i >= 0) {
-                    appendBlock(entries, i, i, Ji.transpose() * weight * Ji);
-                    b.segment<3>(i) += Ji.transpose() * weight * error;
+                    appendBlock(entries, i, i, Aij.transpose() * information * Aij);
+                    b.segment<3>(i) += Aij.transpose() * information * error;
                 }
                 if (j >= 0) {
-                    appendBlock(entries, j, j, Jj.transpose() * weight * Jj);
-                    b.segment<3>(j) += Jj.transpose() * weight * error;
+                    appendBlock(entries, j, j, Bij.transpose() * information * Bij);
+                    b.segment<3>(j) += Bij.transpose() * information * error;
                 }
                 if (i >= 0 && j >= 0) {
-                    const Eigen::Matrix3d cross = Ji.transpose() * weight * Jj;
+                    const Eigen::Matrix3d cross = Aij.transpose() * information * Bij;
                     appendBlock(entries, i, j, cross);
                     appendBlock(entries, j, i, cross.transpose());
                 }

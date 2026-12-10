@@ -11,6 +11,9 @@ target_link_libraries(graphslam PUBLIC Eigen3::Eigen)
 add_executable(graphslam_demo src/main.cpp)
 target_link_libraries(graphslam_demo PRIVATE graphslam)
 
+add_executable(graphslam_visualizer examples/visualize.cpp)
+target_link_libraries(graphslam_visualizer PRIVATE graphslam)
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(graph_builder_test tests/graph_builder_test.cpp)
