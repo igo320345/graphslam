@@ -1,3 +1,8 @@
+#include <charconv>
+#include <string_view>
+#include "playback.hpp"
+#include <graphslam/dataset_reader.hpp>
+#include <iomanip>
 #include <graphslam/graph_builder.hpp>
 #include <graphslam/graph_optimizer.hpp>
 
@@ -17,23 +22,26 @@ struct Frame {
 };
 
 std::vector<Frame> buildFrames() {
-    GraphBuilder builder;
+    PoseGraph graph;
+    graph.addNode({});
     GraphOptimizer optimizer;
     std::vector<Frame> frames;
     auto record = [&](const PoseGraph& graph, const std::string& label) {
         frames.push_back({graph, label, optimizer.computeError(graph)});
     };
 
-    record(builder.poseGraph(), "Start at the fixed origin");
+    record(graph, "Start at the fixed origin");
     for (int i = 0; i < 12; ++i) {
-        builder.addOdometryMeasurement({1, 0, 0.30}, Eigen::Matrix3d::Identity());
-        record(builder.poseGraph(), "Build / odometry measurement " + std::to_string(i + 1));
+        const auto& pose = graph.nodes().back();
+        graph.addNode({pose.x() + std::cos(pose.theta()), pose.y() + std::sin(pose.theta()),
+                       pose.theta() + 0.30});
+        graph.addEdge(i, i + 1, {1, 0, 0.30}, Eigen::Matrix3d::Identity());
+        record(graph, "Build / odometry measurement " + std::to_string(i + 1));
     }
 
     // An odometry chain starts at its exact solution. Offset the initial guesses
     // so the optimizer has a visible correction to make with those same edges.
-    PoseGraph graph = builder.poseGraph();
-    for (int id = 1; id <= builder.currentPoseId(); ++id) {
+    for (size_t id = 1; id < graph.nodes().size(); ++id) {
         const auto& p = graph.nodes()[id];
         graph.setPose(id, {p.x() + 0.16 * id, p.y() - 0.10 * id,
                            p.theta() + 0.40 * std::sin(0.25 * id)});
@@ -127,10 +135,92 @@ show(0);
 </script></html>)";
 }
 
+void writePoses(std::ostream& out, const PoseGraph& graph) {
+    out << "[";
+    for (const auto& p : graph.nodes())
+        out << "[" << p.x() << "," << p.y() << "," << p.theta() << "],";
+    out << "]";
+}
+
+bool writeDataset(std::ostream& out, const std::string& path, const ICP& icp, int interval) {
+    DatasetReader reader(path);
+    GraphBuilder builder;
+    GraphOptimizer optimizer;
+    Pose2D odometry;
+    LaserScan scan;
+    Eigen::Matrix3d origin;
+    int count = 0;
+    out << playback << "const scans=[], updates=[], predictions=[];\n";
+    // Keep an optimized trajectory alongside the builder's read-only odometry graph.
+    PoseGraph trajectory;
+    trajectory.addNode({});
+    Eigen::Matrix3d correction = Eigen::Matrix3d::Identity();
+    int lastOptimized = 0;
+    auto optimize = [&]() {
+        const double before = optimizer.computeError(trajectory);
+        const double after = optimizer.optimize(trajectory);
+        correction = trajectory.nodes().back().toMatrix() *
+                     builder.poseGraph().nodes().back().inverse().toMatrix();
+        out << "updates.push([" << count - 1 << "," << before << "," << after << ",";
+        writePoses(out, trajectory);
+        out << "]);\n";
+        lastOptimized = builder.currentPoseId();
+    };
+    while (reader.next(odometry, scan)) {
+        if (count++ == 0) origin = odometry.inverse().toMatrix();
+        const Eigen::Matrix3d pose = origin * odometry.toMatrix();
+        const bool accepted = builder.addMeasurement(odometry, scan, icp);
+        out << "scans.push([" << scan.timestamp << ",[" << pose(0,2) << "," << pose(1,2) << ","
+            << std::atan2(pose(1,0), pose(0,0)) << "]," << (accepted ? builder.currentPoseId() : -1) << ",[";
+        for (const auto& point : scan.points) out << point.x() << "," << point.y() << ",";
+        out << "]]);\n";
+        if (!accepted) continue;
+        if (builder.currentPoseId() > 0) {
+            const auto& graph = builder.poseGraph();
+            const Eigen::Matrix3d poseEstimate = correction * graph.nodes().back().toMatrix();
+            trajectory.addNode({poseEstimate(0, 2), poseEstimate(1, 2),
+                                std::atan2(poseEstimate(1, 0), poseEstimate(0, 0))});
+            const auto& edge = graph.edges().back();
+            trajectory.addEdge(edge.fromId(), edge.toId(), edge.measurement(), edge.information());
+        }
+        const auto& predicted = trajectory.nodes().back();
+        out << "predictions.push([" << predicted.x() << "," << predicted.y()
+            << "," << predicted.theta() << "]);\n";
+        if (builder.currentPoseId() - lastOptimized >= interval) optimize();
+    }
+    if (!reader.finished() || count == 0) return false;
+    if (builder.currentPoseId() > lastOptimized) optimize();
+    out << "const edges=[";
+    for (const auto& edge : builder.poseGraph().edges()) {
+        const auto& m = edge.measurement();
+        out << "[" << m.x() << "," << m.y() << "," << m.theta() << "],";
+    }
+    out << "];\n" << controls;
+    return true;
+}
+
 int main(int argc, char** argv) {
+    int interval = 10;
+    if (argc > 3) {
+        const std::string_view value(argv[3]);
+        const auto end = value.data() + value.size();
+        const auto parsed = std::from_chars(value.data(), end, interval);
+        if (argc > 4 || parsed.ec != std::errc{} || parsed.ptr != end || interval < 1) {
+            std::cerr << "Expected a positive integer optimization interval.\n";
+            return 1;
+        }
+    }
     const std::string path = argc > 1 ? argv[1] : "graph-playback.html";
     std::ofstream out(path);
-    if (out) writePlayback(out, buildFrames());
+    if (argc > 2) {
+        out << std::setprecision(16);
+        if (!writeDataset(out, argv[2], ICP{}, interval)) {
+            std::cerr << "Cannot read dataset " << argv[2] << '\n';
+            return 1;
+        }
+    } else if (out) {
+        writePlayback(out, buildFrames());
+    }
     out.close();
     if (!out) {
         std::cerr << "Could not write " << path << '\n';

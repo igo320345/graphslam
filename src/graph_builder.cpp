@@ -6,14 +6,27 @@ namespace graphslam {
         currentPoseId_ = poseGraph_.addNode(Pose2D()); // start with (0, 0, 0) pose
     } 
 
-    void GraphBuilder::addOdometryMeasurement(const Pose2D& odometry,
-                                            const Eigen::Matrix3d& uncertainty) {
-        Pose2D newPose = predictNewPose(odometry);
-        int newPoseId = poseGraph_.addNode(newPose);
+    bool GraphBuilder::addMeasurement(const Pose2D& odometry, const LaserScan& scan, const ICP& icp) {
+        if (scan.points.size() < 3) return false;
+        if (previousScan_.points.empty()) {
+            previousScan_ = scan;
+            previousOdometry_ = odometry;
+            return true;
+        }
+        if (scan.timestamp <= previousScan_.timestamp) return false;
 
-        const Eigen::Matrix3d information = uncertainty.inverse();
-        poseGraph_.addEdge(currentPoseId_, newPoseId, odometry, information);
-        currentPoseId_ = newPoseId;
+        const Eigen::Matrix3d relative = previousOdometry_.inverse().toMatrix() * odometry.toMatrix();
+        const Pose2D delta(relative(0, 2), relative(1, 2), std::atan2(relative(1, 0), relative(0, 0)));
+        const auto result = icp.align(scan, previousScan_, delta);
+        if (!result.converged || !result.transformation.toMatrix().allFinite() ||
+            !result.information.allFinite()) return false;
+
+        const int nextId = poseGraph_.addNode(predictNewPose(delta));
+        poseGraph_.addEdge(currentPoseId_, nextId, result.transformation, result.information);
+        currentPoseId_ = nextId;
+        previousOdometry_ = odometry;
+        previousScan_ = scan;
+        return true;
     }
 
     Pose2D GraphBuilder::predictNewPose(const Pose2D& odometry) const {
