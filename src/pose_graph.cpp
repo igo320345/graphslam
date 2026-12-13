@@ -16,7 +16,7 @@ namespace graphslam {
         return nodeId;
     }
 
-    int PoseGraph::addNode(const Pose2D& pose, const Eigen::Matrix3d cov) {
+    int PoseGraph::addNode(const Pose2D& pose, const Eigen::Matrix3d& cov) {
         int nodeId = nodes_.size();
         nodes_.push_back(pose);
         covs_[nodeId] = cov;
@@ -24,15 +24,7 @@ namespace graphslam {
         return nodeId;
     }
 
-    void PoseGraph::addEdge(int fromId, int toId, const Pose2D& measurement, const Eigen::Matrix3d information) {
-        Edge edge = Edge(fromId, toId, measurement, information);
-        edges_.push_back(edge);
-    }
-
-    Edge::Edge(int fromId, int toId, Pose2D measurement, Eigen::Matrix3d information) {
-        fromId_ = fromId;
-        toId_ = toId;
-        measurement_ = measurement;
-        information_ = information;
+    void PoseGraph::addEdge(int fromId, int toId, const Pose2D& measurement, const Eigen::Matrix3d& information) {
+        edges_.emplace_back(fromId, toId, measurement, information);
     }
 }

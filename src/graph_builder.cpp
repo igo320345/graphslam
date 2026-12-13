@@ -8,7 +8,6 @@ namespace graphslam {
 
     void GraphBuilder::addOdometryMeasurement(const Pose2D& odometry,
                                             const Eigen::Matrix3d& uncertainty) {
-    
         Pose2D newPose = predictNewPose(odometry);
         int newPoseId = poseGraph_.addNode(newPose);
 

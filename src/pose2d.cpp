@@ -12,7 +12,7 @@ namespace graphslam {
         theta_ = theta;
     }
 
-    Eigen::Matrix3d Pose2D::toMatrix() const{
+    Eigen::Matrix3d Pose2D::toMatrix() const {
         double c = std::cos(theta_);
         double s = std::sin(theta_);
 
