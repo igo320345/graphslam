@@ -3,8 +3,9 @@
 #include <algorithm>
 
 namespace graphslam {
-    GraphSLAM::GraphSLAM(int optimizationInterval, const ICP& icp, const LoopClosure& detector)
-        : icp_(icp), detector_(detector), interval_(std::max(1, optimizationInterval)) {}
+    GraphSLAM::GraphSLAM(int optimizationInterval, const ICP& icp, const LoopClosure& detector,
+                         OptimizerConfig config)
+        : icp_(icp), detector_(detector), optimizer_(config), interval_(std::max(1, optimizationInterval)) {}
 
     bool GraphSLAM::processMeasurement(const Pose2D& odometry, const LaserScan& scan) {
         update_.reset();

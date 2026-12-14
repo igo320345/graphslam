@@ -36,7 +36,7 @@ namespace graphslam {
             if (!result.converged || result.rmse > maxRmse || result.overlap < minOverlap ||
                 !result.information.allFinite() || !result.transformation.toMatrix().allFinite()) continue;
 
-            graph.addEdge(id, current, result.transformation, result.information);
+            graph.addEdge(id, current, result.transformation, result.information, EdgeType::LoopClosure);
             return true;
         }
         return false;

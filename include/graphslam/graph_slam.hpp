@@ -14,7 +14,7 @@ namespace graphslam {
     class GraphSLAM {
         public:
             GraphSLAM(int optimizationInterval = 10, const ICP& icp = ICP{},
-                               const LoopClosure& detector = {});
+                               const LoopClosure& detector = {}, OptimizerConfig config = {});
 
             bool processMeasurement(const Pose2D& odometry, const LaserScan& scan);
             std::optional<OptimizationUpdate> finish();

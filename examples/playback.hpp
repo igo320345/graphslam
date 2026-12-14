@@ -168,7 +168,7 @@ function optimizeFrame(k){
         largest=Math.max(largest,Math.hypot(x-previous[i][0],y-previous[i][1]));
         if(i%Math.ceil(poses.length/24)===0)local.path([previous[i],poses[i]],blue,1.5);
     });
-    el('detail').textContent='Gray · before    Teal · after\nBlue lines connect corresponding poses.\nLargest move · '+largest.toPrecision(3)+' m\nWeighted error · '+before.toExponential(3)+' → '+cost.toExponential(3)+(cost>before?'\nError increased on this step.':'');
+    el('detail').textContent='Gray · before    Teal · after\nBlue lines connect corresponding poses.\nLargest move · '+largest.toPrecision(3)+' m\nHuber cost · '+before.toExponential(3)+' → '+cost.toExponential(3)+(cost>before?'\nError increased on this step.':'');
 }
 let index=0,timer;
 function show(i){

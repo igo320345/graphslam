@@ -25,7 +25,11 @@ struct Frame {
 std::vector<Frame> buildFrames() {
     PoseGraph graph;
     graph.addNode({});
-    GraphOptimizer optimizer;
+    // Record a frame after each individual solver iteration.
+    const OptimizerConfig config;
+    auto singleStep = config;
+    singleStep.maxIterations = 1;
+    GraphOptimizer optimizer(singleStep);
     std::vector<Frame> frames;
     auto record = [&](const PoseGraph& graph, const std::string& label) {
         frames.push_back({graph, label, optimizer.computeError(graph)});
@@ -48,11 +52,11 @@ std::vector<Frame> buildFrames() {
                            p.theta() + 0.40 * std::sin(0.25 * id)});
     }
     record(graph, "Optimize / perturbed initial guesses");
-    for (int iter = 1; iter <= 20; ++iter) {
+    for (int iter = 1; iter <= config.maxIterations; ++iter) {
         const double before = frames.back().error;
-        const double after = optimizer.optimize(graph, 1);
+        const double after = optimizer.optimize(graph);
         record(graph, "Optimize / iteration " + std::to_string(iter));
-        if (std::abs(before - after) <= 1e-8) break;
+        if (std::abs(before - after) <= config.errorTolerance) break;
     }
     return frames;
 }
@@ -176,12 +180,12 @@ bool writeDataset(std::ostream& out, const std::string& path, const ICP& icp, in
     if (auto update = slam.finish()) writeUpdate(*update);
     out << "const loops=[";
     for (const auto& edge : trajectory.edges()) {
-        if (edge.toId() - edge.fromId() > 1)
+        if (edge.type() == EdgeType::LoopClosure)
             out << "[" << edge.fromId() << "," << edge.toId() << "],";
     }
     out << "];const edges=[";
     for (const auto& edge : trajectory.edges()) {
-        if (edge.toId() != edge.fromId() + 1) continue;
+        if (edge.type() != EdgeType::Sequential) continue;
         const auto& m = edge.measurement();
         out << "[" << m.x() << "," << m.y() << "," << m.theta() << "],";
     }

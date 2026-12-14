@@ -9,7 +9,7 @@ namespace graphslam {
         return nodeId;
     }
 
-    void PoseGraph::addEdge(int fromId, int toId, const Pose2D& measurement, const Eigen::Matrix3d& information) {
-        edges_.emplace_back(fromId, toId, measurement, information);
+    void PoseGraph::addEdge(int fromId, int toId, const Pose2D& measurement, const Eigen::Matrix3d& information, EdgeType type) {
+        edges_.emplace_back(fromId, toId, measurement, information, type);
     }
 }

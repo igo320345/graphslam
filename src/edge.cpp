@@ -2,8 +2,8 @@
 #include <graphslam/edge.hpp>
 
 namespace graphslam {
-    Edge::Edge(int fromId, int toId, const Pose2D& measurement, const Eigen::Matrix3d& information)
-        : fromId_(fromId), toId_(toId), measurement_(measurement), information_(information) {}
+    Edge::Edge(int fromId, int toId, const Pose2D& measurement, const Eigen::Matrix3d& information, EdgeType type)
+        : type_(type), fromId_(fromId), toId_(toId), measurement_(measurement), information_(information) {}
 
     Pose2D Edge::relativePose(const std::vector<Pose2D>& nodes) const {
         const auto& from = nodes.at(fromId_);
