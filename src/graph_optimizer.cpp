@@ -4,9 +4,17 @@
 #include <Eigen/SparseCholesky>
 
 namespace graphslam {
+    namespace {
+        void appendBlock(std::vector<Eigen::Triplet<double>>& entries, int row, int col, const Eigen::Matrix3d& block) {
+            for (int i = 0; i < 3; i++)
+                for (int j = 0; j < 3; j++)
+                    entries.emplace_back(row + i, col + j, block(i, j));
+        }
+    }
+
     void GraphOptimizer::buildSparseSystem(const PoseGraph& graph, Eigen::SparseMatrix<double>& H,
-                                           Eigen::VectorXd& b, std::vector<Eigen::Triplet<double>>& entries) const{
-        const Eigen::Index size = 3 * (graph.nodes().size() - 1); // we exclude pose 0 from optimization to keep it fixed
+                                           Eigen::VectorXd& b, std::vector<Eigen::Triplet<double>>& entries) const {
+        const Eigen::Index size = graph.nodes().empty() ? 0 : 3 * (graph.nodes().size() - 1); // we exclude pose 0 from optimization to keep it fixed
         b.setZero(size);
         entries.clear();
 

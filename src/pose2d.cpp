@@ -1,16 +1,9 @@
 #include <graphslam/pose2d.hpp>
 
 namespace graphslam {
-    Pose2D::Pose2D() {
-        x_ = 0.0;
-        y_ = 0.0;
-        theta_ = 0.0;
-    }
-    Pose2D::Pose2D(double x, double y, double theta) {
-        x_ = x;
-        y_ = y;
-        theta_ = theta;
-    }
+    Pose2D::Pose2D() : Pose2D(0.0, 0.0, 0.0) {}
+
+    Pose2D::Pose2D(double x, double y, double theta) : x_(x), y_(y), theta_(theta) {}
 
     Eigen::Matrix3d Pose2D::toMatrix() const {
         double c = std::cos(theta_);

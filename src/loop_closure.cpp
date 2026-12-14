@@ -1,4 +1,5 @@
 #include <graphslam/loop_closure.hpp>
+#include <graphslam/utils.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -8,7 +9,7 @@
 namespace graphslam {
     bool LoopClosure::detectLoopClosure(PoseGraph& graph, const ICP& icp) const {
         const auto& nodes = graph.nodes();
-        const int current = nodes.size() - 1;
+        const int current = static_cast<int>(nodes.size()) - 1;
         const int separation = std::max(2, minSeparation);
         if (current < separation || maxCandidates <= 0 || searchRadius <= 0) return false;
         const auto& scan = graph.scans()[current];
@@ -30,8 +31,7 @@ namespace graphslam {
 
         for (int k = 0; k < count; ++k) {
             const int id = candidates[k].second;
-            const Eigen::Matrix3d delta = nodes[id].inverse().toMatrix() * pose.toMatrix();
-            const Pose2D guess(delta(0, 2), delta(1, 2), std::atan2(delta(1, 0), delta(0, 0)));
+            const Pose2D guess = toPose(nodes[id].inverse().toMatrix() * pose.toMatrix());
             const auto result = icp.align(scan, graph.scans()[id], guess);
             if (!result.converged || result.rmse > maxRmse || result.overlap < minOverlap ||
                 !result.information.allFinite() || !result.transformation.toMatrix().allFinite()) continue;

@@ -1,11 +1,10 @@
-#include <graphslam/loop_closure.hpp>
-#include <utility>
+#include <graphslam/graph_slam.hpp>
+#include <graphslam/utils.hpp>
 #include <charconv>
 #include <string_view>
 #include "playback.hpp"
 #include <graphslam/dataset_reader.hpp>
 #include <iomanip>
-#include <graphslam/graph_builder.hpp>
 #include <graphslam/graph_optimizer.hpp>
 
 #include <algorithm>
@@ -146,62 +145,43 @@ void writePoses(std::ostream& out, const PoseGraph& graph) {
 
 bool writeDataset(std::ostream& out, const std::string& path, const ICP& icp, int interval) {
     DatasetReader reader(path);
-    GraphBuilder builder;
-    GraphOptimizer optimizer;
+    GraphSLAM slam(interval, icp);
+    const auto& trajectory = slam.graph();
     Pose2D odometry;
     LaserScan scan;
     Eigen::Matrix3d origin;
     int count = 0;
     out << playback << "const scans=[], updates=[], predictions=[];\n";
-    // Keep an optimized trajectory alongside the builder's read-only odometry graph.
-    PoseGraph trajectory;
-    LoopClosure detector;
-    Eigen::Matrix3d correction = Eigen::Matrix3d::Identity();
-    int lastOptimized = 0;
-    auto optimize = [&]() {
-        const double before = optimizer.computeError(trajectory);
-        const double after = optimizer.optimize(trajectory);
-        correction = trajectory.nodes().back().toMatrix() *
-                     builder.poseGraph().nodes().back().inverse().toMatrix();
-        out << "updates.push([" << count - 1 << "," << before << "," << after << ",";
+    auto writeUpdate = [&](const OptimizationUpdate& update) {
+        out << "updates.push([" << count - 1 << "," << update.before << "," << update.after << ",";
         writePoses(out, trajectory);
         out << "]);\n";
-        lastOptimized = builder.currentPoseId();
     };
     while (reader.next(odometry, scan)) {
         if (count++ == 0) origin = odometry.inverse().toMatrix();
-        const Eigen::Matrix3d pose = origin * odometry.toMatrix();
-        const bool accepted = builder.addMeasurement(odometry, scan, icp);
-        out << "scans.push([" << scan.timestamp << ",[" << pose(0,2) << "," << pose(1,2) << ","
-            << std::atan2(pose(1,0), pose(0,0)) << "]," << (accepted ? builder.currentPoseId() : -1) << ",[";
+        const Pose2D pose = toPose(origin * odometry.toMatrix());
+        const bool accepted = slam.processMeasurement(odometry, scan);
+        const int id = accepted ? static_cast<int>(trajectory.nodes().size()) - 1 : -1;
+        out << "scans.push([" << scan.timestamp << ",[" << pose.x() << "," << pose.y() << ","
+            << pose.theta() << "]," << id << ",[";
         for (const auto& point : scan.points) out << point.x() << "," << point.y() << ",";
         out << "]]);\n";
         if (!accepted) continue;
-        if (builder.currentPoseId() == 0) {
-            trajectory.addNode({}, std::move(scan));
-        } else {
-            const auto& graph = builder.poseGraph();
-            const Eigen::Matrix3d poseEstimate = correction * graph.nodes().back().toMatrix();
-            trajectory.addNode({poseEstimate(0, 2), poseEstimate(1, 2),
-                                std::atan2(poseEstimate(1, 0), poseEstimate(0, 0))}, std::move(scan));
-            const auto& edge = graph.edges().back();
-            trajectory.addEdge(edge.fromId(), edge.toId(), edge.measurement(), edge.information());
-            detector.detectLoopClosure(trajectory, icp);
-        }
-        const auto& predicted = trajectory.nodes().back();
+        const auto& predicted = slam.prediction();
         out << "predictions.push([" << predicted.x() << "," << predicted.y()
             << "," << predicted.theta() << "]);\n";
-        if (builder.currentPoseId() - lastOptimized >= interval) optimize();
+        if (slam.lastUpdate()) writeUpdate(*slam.lastUpdate());
     }
     if (!reader.finished() || count == 0) return false;
-    if (builder.currentPoseId() > lastOptimized) optimize();
+    if (auto update = slam.finish()) writeUpdate(*update);
     out << "const loops=[";
     for (const auto& edge : trajectory.edges()) {
         if (edge.toId() - edge.fromId() > 1)
             out << "[" << edge.fromId() << "," << edge.toId() << "],";
     }
     out << "];const edges=[";
-    for (const auto& edge : builder.poseGraph().edges()) {
+    for (const auto& edge : trajectory.edges()) {
+        if (edge.toId() != edge.fromId() + 1) continue;
         const auto& m = edge.measurement();
         out << "[" << m.x() << "," << m.y() << "," << m.theta() << "],";
     }
