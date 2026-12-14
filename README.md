@@ -57,7 +57,7 @@ $$
 e_{ij}=
 \begin{bmatrix}
 R_i^\top(t_j-t_i)-t_{ij}\\
-\operatorname{wrap}(\theta_j-\theta_i-\theta_{ij})
+\text{wrap}(\theta_j-\theta_i-\theta_{ij})
 \end{bmatrix}
 $$
 
