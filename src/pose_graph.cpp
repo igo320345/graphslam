@@ -1,26 +1,11 @@
 #include <graphslam/pose_graph.hpp>
+#include <utility>
 
 namespace graphslam {
-    PoseGraph::PoseGraph() {
-        nodes_ = std::vector<Pose2D>();
-        edges_ = std::vector<Edge>();
-        covs_ = std::unordered_map<int, Eigen::Matrix3d>();
-
-    }
-
-    int PoseGraph::addNode(const Pose2D& pose) {
+    int PoseGraph::addNode(const Pose2D& pose, LaserScan scan) {
         int nodeId = nodes_.size();
         nodes_.push_back(pose);
-        covs_[nodeId] = Eigen::Matrix3d::Identity();
-
-        return nodeId;
-    }
-
-    int PoseGraph::addNode(const Pose2D& pose, const Eigen::Matrix3d& cov) {
-        int nodeId = nodes_.size();
-        nodes_.push_back(pose);
-        covs_[nodeId] = cov;
-
+        scans_.push_back(std::move(scan));
         return nodeId;
     }
 

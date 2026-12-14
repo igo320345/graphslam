@@ -4,13 +4,10 @@ project(graphslam LANGUAGES CXX)
 find_package(Eigen3 CONFIG REQUIRED)
 
 add_library(graphslam src/pose2d.cpp src/pose_graph.cpp src/graph_builder.cpp src/graph_optimizer.cpp src/edge.cpp
-    src/icp.cpp src/dataset_reader.cpp)
+    src/icp.cpp src/dataset_reader.cpp src/loop_closure.cpp)
 target_compile_features(graphslam PUBLIC cxx_std_17)
 target_include_directories(graphslam PUBLIC include)
 target_link_libraries(graphslam PUBLIC Eigen3::Eigen)
-
-add_executable(graphslam_demo src/main.cpp)
-target_link_libraries(graphslam_demo PRIVATE graphslam)
 
 add_executable(graphslam_visualizer examples/visualize.cpp)
 target_link_libraries(graphslam_visualizer PRIVATE graphslam)

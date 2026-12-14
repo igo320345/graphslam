@@ -1,3 +1,5 @@
+#include <graphslam/loop_closure.hpp>
+#include <utility>
 #include <charconv>
 #include <string_view>
 #include "playback.hpp"
@@ -153,7 +155,7 @@ bool writeDataset(std::ostream& out, const std::string& path, const ICP& icp, in
     out << playback << "const scans=[], updates=[], predictions=[];\n";
     // Keep an optimized trajectory alongside the builder's read-only odometry graph.
     PoseGraph trajectory;
-    trajectory.addNode({});
+    LoopClosure detector;
     Eigen::Matrix3d correction = Eigen::Matrix3d::Identity();
     int lastOptimized = 0;
     auto optimize = [&]() {
@@ -175,13 +177,16 @@ bool writeDataset(std::ostream& out, const std::string& path, const ICP& icp, in
         for (const auto& point : scan.points) out << point.x() << "," << point.y() << ",";
         out << "]]);\n";
         if (!accepted) continue;
-        if (builder.currentPoseId() > 0) {
+        if (builder.currentPoseId() == 0) {
+            trajectory.addNode({}, std::move(scan));
+        } else {
             const auto& graph = builder.poseGraph();
             const Eigen::Matrix3d poseEstimate = correction * graph.nodes().back().toMatrix();
             trajectory.addNode({poseEstimate(0, 2), poseEstimate(1, 2),
-                                std::atan2(poseEstimate(1, 0), poseEstimate(0, 0))});
+                                std::atan2(poseEstimate(1, 0), poseEstimate(0, 0))}, std::move(scan));
             const auto& edge = graph.edges().back();
             trajectory.addEdge(edge.fromId(), edge.toId(), edge.measurement(), edge.information());
+            detector.detectLoopClosure(trajectory, icp);
         }
         const auto& predicted = trajectory.nodes().back();
         out << "predictions.push([" << predicted.x() << "," << predicted.y()
@@ -190,7 +195,12 @@ bool writeDataset(std::ostream& out, const std::string& path, const ICP& icp, in
     }
     if (!reader.finished() || count == 0) return false;
     if (builder.currentPoseId() > lastOptimized) optimize();
-    out << "const edges=[";
+    out << "const loops=[";
+    for (const auto& edge : trajectory.edges()) {
+        if (edge.toId() - edge.fromId() > 1)
+            out << "[" << edge.fromId() << "," << edge.toId() << "],";
+    }
+    out << "];const edges=[";
     for (const auto& edge : builder.poseGraph().edges()) {
         const auto& m = edge.measurement();
         out << "[" << m.x() << "," << m.y() << "," << m.theta() << "],";
@@ -214,7 +224,10 @@ int main(int argc, char** argv) {
     std::ofstream out(path);
     if (argc > 2) {
         out << std::setprecision(16);
-        if (!writeDataset(out, argv[2], ICP{}, interval)) {
+        ScanFilter filter;
+        filter.sensorOrigin = {0.275, 0.0}; // Stata base_laser_link in base_footprint.
+        const ICP icp(0.1, 100, 0.02, filter);
+        if (!writeDataset(out, argv[2], icp, interval)) {
             std::cerr << "Cannot read dataset " << argv[2] << '\n';
             return 1;
         }

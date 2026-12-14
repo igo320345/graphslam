@@ -21,7 +21,7 @@ small,#stats,#detail{font-variant-numeric:tabular-nums;color:#49616d;line-height
 </style>
 <header><h1>Graph SLAM</h1><nav><button id="build">Build graph</button>
 <button id="opt">Next optimization</button><button id="end">Final map</button></nav></header>
-<main><section><div class="row"><h2>Pose graph</h2><small id="stats"></small></div>
+<main><section><div class="row"><h2>Pose graph</h2><small style="color:#a52a85">Purple · loop closures</small><small id="stats"></small></div>
 <canvas id="map" width="1000" height="700"></canvas>
 <div id="phase"></div><p id="caption"></p></section>
 <section><h2 id="title"></h2><canvas id="local" width="600" height="430"></canvas>
@@ -97,6 +97,17 @@ function relative([x,y,a],[u,v,b]){
 function motion(p){
     return p[0].toFixed(3)+' m, '+p[1].toFixed(3)+' m, '+(p[2]*180/Math.PI).toFixed(2)+'°';
 }
+function drawLoops(map,poses){
+    let count=0;
+    for(const [from,to] of loops){
+        if(to>=poses.length)break;
+        map.path([poses[from],poses[to]],'#a52a85',4);
+        map.dot(poses[from],'#a52a85',6);
+        count++;
+    }
+    const n=poses.length;
+    el('stats').textContent=n+' poses · '+(Math.max(0,n-1)+count)+' edges · '+count+' loops';
+}
 function buildFrame({i,last,batch,stage}){
     const [time,raw,id,points]=scans[i];
     const added=stage==='Add' && id>=0;
@@ -116,13 +127,15 @@ function buildFrame({i,last,batch,stage}){
     if(last>=0)map.path([nodes[last],pose],added?blue:orange,6,added?[]:[5,4]);
     if(n)map.dot(nodes[0],'#192e42',8);
     map.robot(pose,added?blue:orange);
-    el('stats').textContent=n+(n===1?' pose · ':' poses · ')+Math.max(0,n-1)+(n===2?' edge':' edges');
+    drawLoops(map,nodes);
     el('phase').textContent='Scan '+(i+1)+' / '+scans.length+' · '+(time-scans[0][0]).toFixed(2)+' s';
     el('caption').textContent=last<0?'Fix pose 0 at the origin. Orange dots show the first laser scan.':
         stage==='Predict'?'Wheel odometry predicts the next pose. The orange arrow shows its heading.':
         stage==='Match'?'Align the orange scan to the previous scan. The graph still holds the previous poses.':
         added?'Added pose '+id+' and ICP edge '+last+' → '+id+'. The node starts at the odometry prediction.':
         'ICP failed. Keep the last accepted scan as the reference.';
+    const loop=added && loops.find(pair=>pair[1]===id);
+    if(loop)el('caption').textContent+=' Loop closure added from pose '+loop[0]+' to '+id+'.';
     const local=view('local',[[0,0]],4);
     const match=id>0?edges[id-1]:null;
     const transform=stage==='Predict'||!match?guess:match;
@@ -145,7 +158,7 @@ function optimizeFrame(k){
     poses.forEach(p=>map.dot(p,teal,3));
     map.dot(poses[0],'#192e42',8);
     el('phase').textContent='Optimization '+(k+1)+' / '+updates.length+' · after scan '+(scanIndex+1);
-    el('stats').textContent=poses.length+' poses · '+(poses.length-1)+' edges';
+    drawLoops(map,poses);
     el('caption').textContent='Orange dashes show odometry. Teal shows the updated poses. Each scan moves with its pose.';
     el('title').textContent='Pose corrections';
     const local=view('local',previous.concat(poses),3);
