@@ -1,7 +1,5 @@
 #include <graphslam/graph_slam.hpp>
 #include <graphslam/utils.hpp>
-#include <charconv>
-#include <string_view>
 #include "playback.hpp"
 #include <graphslam/dataset_reader.hpp>
 #include <iomanip>
@@ -147,9 +145,9 @@ void writePoses(std::ostream& out, const PoseGraph& graph) {
     out << "]";
 }
 
-bool writeDataset(std::ostream& out, const std::string& path, const ICP& icp, int interval) {
+bool writeDataset(std::ostream& out, const std::string& path, const ICP& icp) {
     DatasetReader reader(path);
-    GraphSLAM slam(interval, icp);
+    GraphSLAM slam(icp);
     const auto& trajectory = slam.graph();
     Pose2D odometry;
     LaserScan scan;
@@ -177,7 +175,6 @@ bool writeDataset(std::ostream& out, const std::string& path, const ICP& icp, in
         if (slam.lastUpdate()) writeUpdate(*slam.lastUpdate());
     }
     if (!reader.finished() || count == 0) return false;
-    if (auto update = slam.finish()) writeUpdate(*update);
     out << "const loops=[";
     for (const auto& edge : trajectory.edges()) {
         if (edge.type() == EdgeType::LoopClosure)
@@ -194,15 +191,9 @@ bool writeDataset(std::ostream& out, const std::string& path, const ICP& icp, in
 }
 
 int main(int argc, char** argv) {
-    int interval = 10;
     if (argc > 3) {
-        const std::string_view value(argv[3]);
-        const auto end = value.data() + value.size();
-        const auto parsed = std::from_chars(value.data(), end, interval);
-        if (argc > 4 || parsed.ec != std::errc{} || parsed.ptr != end || interval < 1) {
-            std::cerr << "Expected a positive integer optimization interval.\n";
-            return 1;
-        }
+        std::cerr << "Usage: graphslam_visualizer [output.html [dataset.txt]]\n";
+        return 1;
     }
     const std::string path = argc > 1 ? argv[1] : "graph-playback.html";
     std::ofstream out(path);
@@ -211,7 +202,7 @@ int main(int argc, char** argv) {
         ScanFilter filter;
         filter.sensorOrigin = {0.275, 0.0}; // Stata base_laser_link in base_footprint.
         const ICP icp(0.1, 100, 0.02, filter);
-        if (!writeDataset(out, argv[2], icp, interval)) {
+        if (!writeDataset(out, argv[2], icp)) {
             std::cerr << "Cannot read dataset " << argv[2] << '\n';
             return 1;
         }

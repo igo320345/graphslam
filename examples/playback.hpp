@@ -115,7 +115,7 @@ function buildFrame({i,last,batch,stage}){
     const nodes=posesBefore(batch,n);
     const guess=last>=0?relative(accepted[last][1],raw):[0,0,0];
     let pose=predictions[id] || raw;
-    if(id<0 && last>=0){
+    if((stage==='Predict' || id<0) && last>=0){
         const [x,y,a]=nodes[last], [u,v,w]=guess;
         pose=[x+u*Math.cos(a)-v*Math.sin(a),y+u*Math.sin(a)+v*Math.cos(a),a+w];
     }
@@ -132,7 +132,7 @@ function buildFrame({i,last,batch,stage}){
     el('caption').textContent=last<0?'Fix pose 0 at the origin. Orange dots show the first laser scan.':
         stage==='Predict'?'Wheel odometry predicts the next pose. The orange arrow shows its heading.':
         stage==='Match'?'Align the orange scan to the previous scan. The graph still holds the previous poses.':
-        added?'Added pose '+id+' and ICP edge '+last+' → '+id+'. The node starts at the odometry prediction.':
+        added?'Added pose '+id+' and ICP edge '+last+' → '+id+'. The node starts at the ICP estimate.':
         'ICP failed. Keep the last accepted scan as the reference.';
     const loop=added && loops.find(pair=>pair[1]===id);
     if(loop)el('caption').textContent+=' Loop closure added from pose '+loop[0]+' to '+id+'.';

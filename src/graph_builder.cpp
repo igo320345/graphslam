@@ -22,18 +22,18 @@ namespace graphslam {
         if (!match.converged || !match.transformation.toMatrix().allFinite() ||
             !match.information.allFinite()) return false;
 
-        const int nextId = poseGraph_.addNode(predictNewPose(delta), scan);
+        const int nextId = poseGraph_.addNode(predictNewPose(match.transformation), scan);
         poseGraph_.addEdge(nextId - 1, nextId, match.transformation, match.information);
         previousOdometry_ = odometry;
         return true;
     }
 
-    Pose2D GraphBuilder::predictNewPose(const Pose2D& odometry) const {
+    Pose2D GraphBuilder::predictNewPose(const Pose2D& delta) const {
         const Pose2D& pose = poseGraph_.nodes().back();
         const double c = std::cos(pose.theta());
         const double s = std::sin(pose.theta());
-        return Pose2D(pose.x() + c * odometry.x() - s * odometry.y(),
-                      pose.y() + s * odometry.x() + c * odometry.y(),
-                      pose.theta() + odometry.theta());
+        return Pose2D(pose.x() + c * delta.x() - s * delta.y(),
+                      pose.y() + s * delta.x() + c * delta.y(),
+                      pose.theta() + delta.theta());
     }
 }

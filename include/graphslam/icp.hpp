@@ -15,12 +15,6 @@ namespace graphslam {
         Eigen::Matrix3d covariance = Eigen::Matrix3d::Zero();
     };
 
-    struct Match {
-        Eigen::Vector2d source;
-        Eigen::Vector2d target;
-        std::size_t targetIndex;
-    };
-
     struct ScanFilter {
         double minRange = 0.25;
         double maxRange = 30.0;
@@ -41,14 +35,24 @@ namespace graphslam {
                             const Pose2D& initialGuess) const;
 
         private:
-            void findMatches(const LaserScan& current, const LaserScan& previous,
+            struct SurfacePoint {
+                Eigen::Vector2d point;
+                Eigen::Vector2d normal;
+            };
+
+            struct Match {
+                Eigen::Vector2d source;
+                std::size_t targetIndex;
+            };
+
+            std::vector<SurfacePoint> estimateNormals(const LaserScan& scan) const;
+            void findMatches(const LaserScan& current, const std::vector<SurfacePoint>& target,
                              const Eigen::Matrix2d& rotation, const Eigen::Vector2d& translation,
                              std::vector<Match>& matches) const;
-
-            bool bestFit(const std::vector<Match>& matches, Eigen::Matrix2d& rotation,
-                         Eigen::Vector2d& translation) const;
-
-            bool estimateCovariance(const std::vector<Match>& matches, std::size_t targetCount,
+            bool pointToLineStep(const std::vector<Match>& matches, const std::vector<SurfacePoint>& target,
+                                 const Eigen::Matrix2d& rotation, const Eigen::Vector2d& translation,
+                                 Eigen::Vector3d& step) const;
+            bool estimateCovariance(const std::vector<Match>& matches, const std::vector<SurfacePoint>& target,
                                     const Eigen::Matrix2d& rotation, const Eigen::Vector2d& translation,
                                     ICPResult& result) const;
 

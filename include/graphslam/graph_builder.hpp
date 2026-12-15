@@ -12,7 +12,7 @@ namespace graphslam {
             const PoseGraph& poseGraph() const { return poseGraph_; }
             int currentPoseId() const { return static_cast<int>(poseGraph_.nodes().size()) - 1; }
         private:
-            Pose2D predictNewPose(const Pose2D& odometry) const;
+            Pose2D predictNewPose(const Pose2D& delta) const;
             Pose2D previousOdometry_;
             PoseGraph poseGraph_;
     };
