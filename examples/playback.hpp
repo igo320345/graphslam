@@ -18,13 +18,41 @@ input{flex:1;min-width:100px;accent-color:#087a72}
 small,#stats,#detail{font-variant-numeric:tabular-nums;color:#49616d;line-height:1.6}
 #detail{white-space:pre-line}#phase{font-weight:650;color:#087268}#caption{margin:8px 0 0}
 @media(max-width:760px){main{grid-template-columns:1fr}body{padding:10px}nav{margin-top:8px}}
+[hidden]{display:none!important}
+#matrices{margin:18px 0}
+#plots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:18px 0}
+#plots canvas{cursor:crosshair;border:1px solid #dce3e6}
+#plots small{display:block}
+#matrices input{accent-color:#08776e}
+#contribution{background:#edf5f5;padding:12px;border-radius:8px;line-height:1.6}
+@media(max-width:960px){#plots{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){#plots{grid-template-columns:1fr}}
 </style>
 <header><h1>Graph SLAM</h1><nav><button id="build">Build graph</button>
-<button id="opt">Next optimization</button><button id="end">Final map</button></nav></header>
-<main><section><div class="row"><h2>Pose graph</h2><small style="color:#a52a85">Purple · loop closures</small><small id="stats"></small></div>
+<button id="matrixMode" aria-pressed="false">Matrices</button><button id="opt">Next optimization</button><button id="end">Final map</button></nav></header>
+<section id="matrices" hidden>
+<div class="row"><h2>Graph and matrix sparsity</h2>
+<label><input type="checkbox" id="anchor" checked> Fix pose 0</label>
+<label><input type="checkbox" id="includeLoops" checked> Include loop closures</label>
+<small id="matrixCount"></small></div>
+<div id="plots">
+<div><b>Pose graph</b><canvas id="network" width="900" height="900"></canvas><small>Teal · sequential &nbsp; Purple · loop</small></div>
+<div><b>Adjacency A</b><canvas id="adj" width="900" height="900"></canvas><small id="adjSize"></small></div>
+<div><b>Jacobian J</b><canvas id="jac" width="900" height="900"></canvas><small id="jacSize"></small></div>
+<div><b>Hessian H = JᵀWJ</b><canvas id="hess" width="900" height="900"></canvas><small id="hessSize"></small></div>
+</div>
+<div class="row"><label for="edgeIndex">Selected edge</label><input id="edgeIndex" type="range" min="0" max="0" value="0">
+<b id="edgeLabel" style="color:#b5480a"></b></div>
+<p id="contribution"></p>
+<small>Click a graph edge or matrix entry to trace it in orange. Rows run down, columns run right.
+Each mark in J and H represents a structural 3 × 3 block. Dark diagonal blocks collect contributions from incident edges.
+The toggles only affect this diagram. Use the replay controls below to change the graph.</small>
+</section>
+<main id="replay"><section><div class="row"><h2>Pose graph</h2><small style="color:#a52a85">Purple · loop closures</small><small id="stats"></small></div>
 <canvas id="map" width="1000" height="700"></canvas>
 <div id="phase"></div><p id="caption"></p></section>
 <section><h2 id="title"></h2><canvas id="local" width="600" height="430"></canvas>
+<label id="inspect" hidden>Pose <input id="pose" type="range" min="0" style="width:80%"></label>
 <div id="detail"></div></section></main>
 <footer><button id="back" aria-label="Previous step">←</button><button id="play">Play</button>
 <button id="next" aria-label="Next step">→</button><input id="step" type="range" min="0" aria-label="Playback position">
@@ -37,6 +65,7 @@ small,#stats,#detail{font-variant-numeric:tabular-nums;color:#49616d;line-height
 constexpr auto controls = R"HTML(
 const el = id => document.getElementById(id);
 const teal='#08776e', orange='#c45815', gray='#647988', blue='#315cd1';
+const loops=constraints.filter(e=>e[2]);
 const accepted=scans.filter(s=>s[2]>=0);
 const events=[];
 let last=-1, batch=0;
@@ -49,6 +78,11 @@ scans.forEach((s,i)=>{
         batch++;
     }
 });
+if(accepted.length && covariance.length===accepted.length){
+    events.push({stage:'Uncertainty',batch:updates.length});
+    el('pose').max=accepted.length-1;
+    el('pose').value=accepted.length-1;
+}
 const slider=el('step');
 slider.max=events.length-1;
 function posesBefore(batch,n){
@@ -85,10 +119,16 @@ function view(id,poses,padding){
             c.fillRect(X(x+cos*u-sin*v),Y(y+sin*u+cos*v),size,size);
         }
     }
-    const meters=scale>80?1:scale>25?2:10;
+    function ellipse([x,y],{major,minor,angle},color){
+        c.beginPath();
+        // Canvas y points down, reversing the world-frame angle.
+        c.ellipse(X(x),Y(y),major*scale,minor*scale,-angle,0,2*Math.PI);
+        c.strokeStyle=color;c.lineWidth=2.5;c.stroke();
+    }
+    const meters=Math.pow(10,Math.floor(Math.log10(150/scale)));
     c.fillStyle='#365363';c.font='19px system-ui';
     c.fillRect(18,h-20,meters*scale,3);c.fillText(meters+' m',18,h-28);
-    return {path,dot,robot,scan};
+    return {path,dot,robot,scan,ellipse};
 }
 function relative([x,y,a],[u,v,b]){
     return [(u-x)*Math.cos(a)+(v-y)*Math.sin(a),(v-y)*Math.cos(a)-(u-x)*Math.sin(a),
@@ -170,12 +210,54 @@ function optimizeFrame(k){
     });
     el('detail').textContent='Gray · before    Teal · after\nBlue lines connect corresponding poses.\nLargest move · '+largest.toPrecision(3)+' m\nHuber cost · '+before.toExponential(3)+' → '+cost.toExponential(3)+(cost>before?'\nError increased on this step.':'');
 }
+// Eigenvalues and principal direction of the symmetric 2D position block.
+function confidenceEllipse([xx,xy,yy]){
+    const gap=Math.hypot(xx-yy,2*xy);
+    const radius=value=>Math.sqrt(5.991*Math.max(0,value));
+    return {major:radius((xx+yy+gap)/2),minor:radius((xx+yy-gap)/2),
+            angle:0.5*Math.atan2(2*xy,xx-yy)};
+}
+function uncertaintyFrame(){
+    const poses=posesBefore(updates.length,accepted.length);
+    const id=+el('pose').value, pose=poses[id];
+    const map=view('map',poses,4);
+    poses.forEach((p,i)=>map.scan(p,accepted[i][3],'#425e722a',2,3));
+    map.path(poses,teal,3);
+    drawLoops(map,poses);
+    const stride=Math.ceil(poses.length/45);
+    for(let i=1;i<poses.length;i+=stride)map.ellipse(poses[i],confidenceEllipse(covariance[i]),blue);
+    const shape=confidenceEllipse(covariance[id]);
+    map.dot(pose,orange,5);
+    if(id)map.ellipse(pose,shape,orange);
+    el('phase').textContent='Final map · 95% position ellipses';
+    el('caption').textContent='Blue ellipses are shown at map scale every '+stride+' poses. Orange marks the selected pose.';
+    el('title').textContent='Pose '+id+' · position uncertainty';
+    const limit=Math.max(0.01,shape.major*1.35);
+    const local=view('local',[[0,0]],limit);
+    local.path([[-limit,0],[limit,0]],'#cbd5df',2);
+    local.path([[0,-limit],[0,limit]],'#cbd5df',2);
+    if(id)local.ellipse([0,0],shape,orange);
+    local.dot([0,0],teal,5);
+    const cm=r=>(r*100).toFixed(2)+' cm';
+    el('detail').textContent=id?'95% semi-axes · '+cm(shape.major)+' × '+cm(shape.minor)+
+        '\nWorld axes · x right, y up\nLocal Gaussian estimate with final Huber weights.':
+        'Pose zero is fixed at the origin. Its covariance is zero.';
+}
 let index=0,timer;
 function show(i){
     index=Math.max(0,Math.min(+slider.max,i));slider.value=index;
     const event=events[index];
     const optimizing=event.stage==='Optimize';
-    if(optimizing)optimizeFrame(event.batch);else buildFrame(event);
+    el('inspect').hidden=event.stage!=='Uncertainty';
+    if(!el('matrices').hidden){
+        const n=event.stage==='Uncertainty'?accepted.length:
+            event.stage==='Optimize'?updates[event.batch][3].length:
+            event.stage==='Add' && scans[event.i][2]>=0?scans[event.i][2]+1:event.last+1;
+        matrixFrame(posesBefore(event.batch+Number(event.stage==='Optimize'),n));
+    }
+    else if(event.stage==='Uncertainty')uncertaintyFrame();
+    else if(optimizing)optimizeFrame(event.batch);
+    else buildFrame(event);
     el('opt').disabled=event.batch+Number(optimizing)>=updates.length;
     el('progress').textContent=(index+1)+' / '+(+slider.max+1);
     el('build').classList.toggle('active',!optimizing);
@@ -199,5 +281,16 @@ el('end').onclick=()=>seek(+slider.max);
 el('back').onclick=()=>seek(index-1);
 el('next').onclick=()=>seek(index+1);
 slider.oninput=()=>seek(+slider.value);
+el('pose').oninput=uncertaintyFrame;
+el('anchor').onchange=el('includeLoops').onchange=()=>seek(index);
+el('matrixMode').onclick=()=>{
+    stop();
+    const open=el('matrices').hidden;
+    el('matrices').hidden=!open;
+    el('replay').hidden=open;
+    el('matrixMode').classList.toggle('active',open);
+    el('matrixMode').setAttribute('aria-pressed',String(open));
+    show(open && index===0?(updates.length?events.findIndex(e=>e.stage==='Optimize'):+slider.max):index);
+};
 show(0);
 </script></html>)HTML";

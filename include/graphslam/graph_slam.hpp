@@ -19,6 +19,9 @@ namespace graphslam {
             bool processMeasurement(const Pose2D& odometry, const LaserScan& scan);
 
             const PoseGraph& graph() const { return builder_.poseGraph(); }
+            std::vector<Eigen::Matrix3d> computeMarginalCovariances() const {
+                return optimizer_.computeMarginalCovariances(graph());
+            }
             const Pose2D& prediction() const { return prediction_; }
             const std::optional<OptimizationUpdate>& lastUpdate() const { return update_; }
 

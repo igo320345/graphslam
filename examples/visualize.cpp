@@ -1,6 +1,7 @@
 #include <graphslam/graph_slam.hpp>
 #include <graphslam/utils.hpp>
 #include "playback.hpp"
+#include "matrices.hpp"
 #include <graphslam/dataset_reader.hpp>
 #include <iomanip>
 #include <graphslam/graph_optimizer.hpp>
@@ -175,18 +176,22 @@ bool writeDataset(std::ostream& out, const std::string& path, const ICP& icp) {
         if (slam.lastUpdate()) writeUpdate(*slam.lastUpdate());
     }
     if (!reader.finished() || count == 0) return false;
-    out << "const loops=[";
-    for (const auto& edge : trajectory.edges()) {
-        if (edge.type() == EdgeType::LoopClosure)
-            out << "[" << edge.fromId() << "," << edge.toId() << "],";
-    }
+    // Only the final map needs marginals. Export the symmetric position block.
+    out << "const covariance=[";
+    for (const auto& C : slam.computeMarginalCovariances())
+        out << "[" << C(0,0) << "," << C(0,1) << "," << C(1,1) << "],";
+    // Preserve the optimizer's edge order for the stacked Jacobian.
+    out << "];\nconst constraints=[";
+    for (const auto& edge : trajectory.edges())
+        out << "[" << edge.fromId() << "," << edge.toId() << ","
+            << (edge.type() == EdgeType::LoopClosure ? 1 : 0) << "],";
     out << "];const edges=[";
     for (const auto& edge : trajectory.edges()) {
         if (edge.type() != EdgeType::Sequential) continue;
         const auto& m = edge.measurement();
         out << "[" << m.x() << "," << m.y() << "," << m.theta() << "],";
     }
-    out << "];\n" << controls;
+    out << "];\n" << matrixControls << controls;
     return true;
 }
 

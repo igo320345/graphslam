@@ -9,8 +9,8 @@ namespace graphslam {
         double c = std::cos(theta_);
         double s = std::sin(theta_);
 
-        return Eigen::Matrix3d{{c, -s, x_}, 
-                                {s, c, y_}, 
+        return Eigen::Matrix3d{{c, -s, x_},
+                                {s, c, y_},
                                 {0, 0, 1}};
     }
 

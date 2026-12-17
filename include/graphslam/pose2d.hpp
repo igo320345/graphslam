@@ -3,7 +3,7 @@
 #include <Eigen/Geometry>
 
 namespace graphslam {
-        class Pose2D {
+    class Pose2D {
         public:
             Pose2D();
             Pose2D(double x, double y, double theta);
@@ -16,6 +16,6 @@ namespace graphslam {
         private:
             double x_;
             double y_;
-            double theta_;            
+            double theta_;
     };
 }

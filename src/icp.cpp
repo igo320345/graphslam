@@ -114,7 +114,6 @@ namespace graphslam {
             const double overlap = (double) matches.size() / current.points.size();
             if (matches.size() < minMatches || overlap < minOverlap) return {};
 
-            const double previousAngle = angle;
             Eigen::Vector3d step;
             if (!pointToLineStep(matches, target, rotation, translation, step)) return {};
             translation += step.head<2>();

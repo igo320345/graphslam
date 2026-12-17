@@ -28,7 +28,7 @@ namespace graphslam {
     }
 
     void GraphOptimizer::buildSparseSystem(const PoseGraph& graph, Eigen::SparseMatrix<double>& H,
-                                           Eigen::VectorXd& b, std::vector<Eigen::Triplet<double>>& entries) const {
+                                    Eigen::VectorXd& b, std::vector<Eigen::Triplet<double>>& entries) const {
         const Eigen::Index size = graph.nodes().empty() ? 0 : 3 * (graph.nodes().size() - 1); // we exclude pose 0 from optimization to keep it fixed
         b.setZero(size);
         entries.clear();
@@ -81,6 +81,37 @@ namespace graphslam {
             cost += huberLoss(r, huberDelta(edge));
         }
         return cost;
+    }
+
+    std::vector<Eigen::Matrix3d> GraphOptimizer::computeMarginalCovariances(const PoseGraph& graph) const {
+        const auto count = graph.nodes().size();
+        std::vector<Eigen::Matrix3d> covariances(count, Eigen::Matrix3d::Zero());
+        if (count < 2) return covariances;
+
+        // Recompute the Jacobians and Huber weights at the current poses.
+        Eigen::SparseMatrix<double> H;
+        Eigen::VectorXd b;
+        std::vector<Eigen::Triplet<double>> entries;
+        entries.reserve(36 * graph.edges().size());
+        buildSparseSystem(graph, H, b, entries);
+        Eigen::SimplicialLLT<Eigen::SparseMatrix<double>> solver;
+        solver.compute(H);
+        if (solver.info() != Eigen::Success) return {};
+
+        // Solve for three columns of the inverse at a time, keeping only the diagonal block.
+        using Columns = Eigen::Matrix<double, Eigen::Dynamic, 3>;
+        Columns rhs = Columns::Zero(H.rows(), 3);
+        Columns solution(H.rows(), 3);
+        for (size_t id = 1; id < count; ++id) {
+            const Eigen::Index row = 3 * (id - 1);
+            rhs.middleRows<3>(row).setIdentity();
+            solution = solver.solve(rhs);
+            rhs.middleRows<3>(row).setZero();
+            const Eigen::Matrix3d block = solution.middleRows<3>(row);
+            if (!block.allFinite()) return {};
+            covariances[id] = 0.5 * (block + block.transpose());
+        }
+        return covariances;
     }
 
     double GraphOptimizer::optimize(PoseGraph& graph) const {
